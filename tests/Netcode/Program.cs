@@ -1,4 +1,6 @@
 using System.Net;
+using System.Numerics;
+using SR2MP.Components.Player;
 using SR2MP.Shared.Utils;
 
 static void Check(bool ok, string name)
@@ -120,3 +122,32 @@ Check(returns == 4, "disconnect releases buffered reader");
 Check(Receive(100, false) && Receive(102, false) && Receive(101, false) &&
     calls[^1] == 102 && returns == 5, "unreliable skips gaps");
 Console.WriteLine("Reliable order, wrap, capacity, retransmit and cleanup passed.");
+
+// Sweep the menu rig's shoulder spacing, arm lengths and handle offset.
+// Root rotation and scale must not pull a hand off its grip.
+var poses = 0;
+foreach (var scale in new[] { 0.85f, 1f, 1.1f })
+foreach (var yaw in new[] { 0f, 0.7f, -2.5f, MathF.PI })
+for (var pitch = -55; pitch <= 55; pitch++)
+{
+    var body = Quaternion.CreateFromAxisAngle(Vector3.UnitY, yaw);
+    var aim = body * Quaternion.CreateFromYawPitchRoll(-12 * MathF.PI / 180, pitch * MathF.PI / 180, 0);
+    var r = Vector3.Transform(new Vector3(0.177f, 0, 0), body) * scale;
+    var l = -r;
+    var desired = Vector3.Transform(new Vector3(0.37f, -0.18f, 0.32f), body) * scale;
+    var span = Vector3.Transform(new Vector3(-0.212f, -0.132f, 0.46f), aim) * scale;
+    var arm = 0.33492f * scale;
+    var wrist = VacpackPose.Fit(desired, span, r, l, 1.95f * arm, 1.95f * arm);
+    foreach (var (origin, target, outward) in new[] { (r, wrist, 0.65f), (l, wrist + span, -0.55f) })
+    {
+        var pole = Vector3.Transform(new Vector3(outward, -1, -0.5f), body);
+        var elbow = VacpackPose.Elbow(origin, target, pole, arm, arm);
+        Check(Vector3.Distance(origin, target) <= 1.951f * arm, "reachable grip");
+        Check(MathF.Abs(Vector3.Distance(origin, elbow) - arm) < 0.0001f, "upper arm length");
+        Check(MathF.Abs(Vector3.Distance(elbow, target) - arm) < 0.0001f, "forearm length");
+    }
+    poses++;
+}
+var parallel = VacpackPose.Elbow(Vector3.Zero, Vector3.UnitY, Vector3.UnitY, 1, 1);
+Check(float.IsFinite(parallel.Length()), "parallel elbow pole");
+Console.WriteLine($"{poses} two-handed Vacpack poses passed.");

@@ -232,16 +232,14 @@ internal partial class NetworkPlayer : MonoBehaviour
         {
             if (!hasAnimationController)
             {
-                var playerAnimatorController = sceneContext.player?.GetComponent<Animator>().runtimeAnimatorController;
+                var source = sceneContext.player?.GetComponent<Animator>();
+                if (!animator || source == null || !source || !source.runtimeAnimatorController || !source.avatar)
+                    return;
 
-                if (animator.runtimeAnimatorController != null)
-                {
-                    hasAnimationController = true;
-                    animator.runtimeAnimatorController =
-                        Instantiate(playerAnimatorController);
-                    animator.avatar = sceneContext.player?.GetComponent<Animator>().avatar;
-                    SetupAnimations();
-                }
+                animator.runtimeAnimatorController = Instantiate(source.runtimeAnimatorController);
+                animator.avatar = source.avatar;
+                SetupAnimations();
+                hasAnimationController = true;
             }
 
             previousPosition = nextPosition;
@@ -281,7 +279,7 @@ internal partial class NetworkPlayer : MonoBehaviour
     }
 
     [UsedImplicitly]
-    public void LateUpdate() => AnimateArmY();
+    public void LateUpdate() => PoseVacpack();
     
     private bool IsInLocalSceneGroup()
     {
