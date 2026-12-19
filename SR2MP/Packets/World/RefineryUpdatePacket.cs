@@ -1,4 +1,5 @@
 ﻿using SR2MP.Packets.Utils;
+using SR2MP.Shared.Utils;
 
 namespace SR2MP.Packets.World;
 
@@ -9,7 +10,9 @@ internal sealed class RefineryUpdatePacket : IPacket
 
     public PacketType Type => PacketType.RefineryUpdate;
     public PacketReliability Reliability => PacketReliability.ReliableOrdered;
-    public NetworkChannel Channel => NetworkChannel.Ammo;
+    public NetworkChannel Channel => Main.Server.IsRunning
+        ? (NetworkChannel)HostMotionChannels.ForId(ItemID)
+        : NetworkChannel.Ammo;
 
     public void Serialise(PacketWriter writer)
     {

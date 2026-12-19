@@ -327,6 +327,7 @@ internal sealed partial class NetworkActor : MonoBehaviour
             if (isSlime && LocallyOwned)
             {
                 ResetMotion();
+                stillPoseRepeats = 0;
                 skippedUpdates = ForceSendInterval;
                 staggerInitialized = true;
                 SyncTimer = 0;

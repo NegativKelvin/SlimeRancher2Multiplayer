@@ -151,3 +151,5 @@ for (var pitch = -55; pitch <= 55; pitch++)
 var parallel = VacpackPose.Elbow(Vector3.Zero, Vector3.UnitY, Vector3.UnitY, 1, 1);
 Check(float.IsFinite(parallel.Length()), "parallel elbow pole");
 Console.WriteLine($"{poses} two-handed Vacpack poses passed.");
+
+HostCompatibility.Run(args);

@@ -1,6 +1,14 @@
 # Slime motion and packet delivery
 
-This branch targets SR2MP 0.3.9. It keeps the existing UDP packet layout and default send interval. For full behavior, run the same build on both computers. With a stock guest, the host can filter stale positions and recover authority. The guest still uses its own timing and interpolation. Mixed versions need a live test.
+Netcode test 3 targets SR2MP 0.3.9. Install the new DLL on the host. Guests can keep stock 0.3.9, netcode.1 or netcode.2 for the host routing improvements. Guests need their own update for local interpolation, local physics changes and the two-handed Vacpack pose. Mixed versions still need a live game test.
+
+## Host-only routing
+
+The UDP header, actor payload and nominal update interval stay the same. Stock receivers order updates by channel and packet type. The host distributes actor poses across channel bytes 128 through 255. The sequence counter still advances once per recipient across all actors, as expected by netcode.1 and netcode.2. The host avoids sending a large sequence jump to a dormant channel. Incoming guest motion still uses the per-actor history.
+
+Player, gadget preview, drone and refinery packets use channels 16 through 127 according to player, station or item ID. Unrelated IDs can share a channel. When that happens, the stock receiver can still drop a late pose or wait for a missing predecessor. No host routing scheme changes how a guest handles packets internally.
+
+A host-controlled slime that stops changing sends its current pose again after one and three ticks. At default settings these occur after about 175 ms and 525 ms. These repeats can cover a lost landing packet. They do not guarantee delivery.
 
 ## Changes
 
@@ -19,6 +27,8 @@ Run the following from the repository root. The standalone tests require the .NE
 dotnet run --project tests/Netcode -c Release
 dotnet build SR2MP -c Release
 ```
+
+For the optional UDP loopback test, append ` -- <host-dll> <guest-dll> [other-guest-dlls]` to the test command. Supply trusted local builds only. The test calls each assembly's sender and ordering logic in both directions, with shuffled batches of 64 actors, simulated loss, duplicates and a same-actor reversal. It does not start Unity or simulate an entire game session.
 
 The mod build requires local game, MelonLoader and Starlight references in the ignored SR2MP/libraries folder. The output is SR2MP/bin/Release/net6.0/SR2MP.dll.
 

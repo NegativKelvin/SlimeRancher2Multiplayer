@@ -1,6 +1,7 @@
 using SR2MP.Components.Drone;
 using SR2MP.Packets.Ammo;
 using SR2MP.Packets.Utils;
+using SR2MP.Shared.Utils;
 
 namespace SR2MP.Packets.Drone;
 
@@ -16,7 +17,9 @@ internal sealed class DroneUpdatePacket : IPacket
 
     public PacketType Type => PacketType.DroneUpdate;
     public PacketReliability Reliability => PacketReliability.Ordered;
-    public NetworkChannel Channel => NetworkChannel.ActorUpdate;
+    public NetworkChannel Channel => Main.Server.IsRunning
+        ? (NetworkChannel)HostMotionChannels.ForId(StationId)
+        : NetworkChannel.ActorUpdate;
 
     public void Serialise(PacketWriter writer)
     {

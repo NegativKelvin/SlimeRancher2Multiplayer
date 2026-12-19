@@ -1,4 +1,5 @@
 using SR2MP.Packets.Utils;
+using SR2MP.Shared.Utils;
 
 namespace SR2MP.Packets.Player;
 
@@ -29,7 +30,9 @@ internal sealed class PlayerGadgetUpdatePacket : IPacket
 
     public PacketType Type => PacketType.PlayerGadgetUpdate;
     public PacketReliability Reliability => PacketReliability.Ordered;
-    public NetworkChannel Channel => NetworkChannel.PlayerUpdate;
+    public NetworkChannel Channel => Main.Server.IsRunning
+        ? (NetworkChannel)HostMotionChannels.ForPlayer(PlayerId)
+        : NetworkChannel.PlayerUpdate;
 
     public void Serialise(PacketWriter writer)
     {

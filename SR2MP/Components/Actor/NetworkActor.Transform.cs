@@ -31,6 +31,7 @@ internal sealed partial class NetworkActor
 
     private const int ForceSendInterval = 10;
     private int skippedUpdates;
+    private int stillPoseRepeats;
     private bool staggerInitialized;
 
     public void OnNetworkWorldUpdate(ActorUpdatePacket packet)
@@ -110,9 +111,10 @@ internal sealed partial class NetworkActor
                    || currentRotation != lastSentRotation
                    || currentVelocity != lastSentVelocity;
 
-        if (!changed && ++skippedUpdates < ForceSendInterval) return;
+        if (!SlimeMotion.SendPose(changed, isSlime && Main.Server.IsRunning, ForceSendInterval,
+                ref skippedUpdates, ref stillPoseRepeats))
+            return;
 
-        skippedUpdates   = 0;
         lastSentPosition = currentPosition;
         lastSentRotation = currentRotation;
         lastSentVelocity = currentVelocity;

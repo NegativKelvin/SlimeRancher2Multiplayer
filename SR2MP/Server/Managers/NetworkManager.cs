@@ -1,14 +1,17 @@
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using SR2MP.Packets.Utils;
 using SR2MP.Server.Models;
 using SR2MP.Shared.Managers;
+using SR2MP.Shared.Utils;
 
 namespace SR2MP.Server.Managers;
 
 internal sealed class NetworkManager
 {
+    private readonly ConcurrentDictionary<IPEndPoint, HostMotionChannels> motionChannels = new();
     private UdpClient? udpClient;
     private volatile bool isRunning;
     private Thread? receiveThread;
@@ -119,7 +122,14 @@ internal sealed class NetworkManager
             var packetReliability = reliability ?? PacketReliability.Unreliable;
             ushort sequenceNumber = 0;
 
-            if (packetReliability.HasFlag(PacketReliability.Ordered))
+            if (packetReliability == PacketReliability.Ordered &&
+                data.Length >= 1 + sizeof(long) && data[0] == (byte)PacketType.ActorUpdate)
+            {
+                var routing = motionChannels.GetOrAdd(endPoint, static _ => new HostMotionChannels()).Next(data);
+                channel = (NetworkChannel)routing.Channel;
+                sequenceNumber = routing.Sequence;
+            }
+            else if (packetReliability.HasFlag(PacketReliability.Ordered))
                 sequenceNumber = reliabilityManager?.GetNextSequenceNumber(channel, data[0], endPoint) ?? 0;
 
             var splitResult = PacketChunkManager.SplitPacket(data, packetReliability, channel, sequenceNumber, out var packetId);
@@ -169,7 +179,11 @@ internal sealed class NetworkManager
     public void HandleAck(IPEndPoint sender, ushort packetId, byte packetType)
         => reliabilityManager?.HandleAck(sender, packetId, packetType);
 
-    internal void ForgetPeer(IPEndPoint peer) => reliabilityManager?.ForgetPeer(peer);
+    internal void ForgetPeer(IPEndPoint peer)
+    {
+        motionChannels.TryRemove(peer, out _);
+        reliabilityManager?.ForgetPeer(peer);
+    }
 
     internal bool ReceiveOrdered(IPEndPoint sender, ushort sequence, byte type, NetworkChannel channel,
         PacketReliability reliability, Action deliver, Action release)
@@ -190,6 +204,7 @@ internal sealed class NetworkManager
 
         try
         {
+            motionChannels.Clear();
             reliabilityManager?.Stop();
             udpClient?.Close();
 

@@ -12,5 +12,6 @@
     <Compile Include="../../SR2MP/Shared/Utils/SlimeMotion.cs" />
     <Compile Include="../../SR2MP/Shared/Utils/OrderedStream.cs" />
     <Compile Include="../../SR2MP/Components/Player/VacpackPose.cs" />
+    <Compile Include="../../SR2MP/Shared/Utils/HostMotionChannels.cs" />
   </ItemGroup>
 </Project>
