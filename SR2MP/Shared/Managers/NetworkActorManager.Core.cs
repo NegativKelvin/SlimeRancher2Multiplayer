@@ -155,6 +155,12 @@ internal sealed partial class NetworkActorManager
                 if (!actor.TryGetNetworkComponent(out var netActor))
                     continue;
 
+                // Initial sync can run before NetworkActor.Start sets isSlime.
+                // Give replicas time to receive the current owner's first update.
+                if (!onlyUnownedSlimes && !Main.Server.IsRunning &&
+                    actor.TryCast<SlimeModel>() != null)
+                    continue;
+
                 if (onlyUnownedSlimes)
                 {
                     if (netActor.LocallyOwned)
@@ -172,8 +178,11 @@ internal sealed partial class NetworkActorManager
                         continue;
                     }
 
-                    if (ownerExists
-                        && netActor.OwnerRecentlyHeard
+                    if (netActor.isSlime)
+                    {
+                        if (netActor.OwnerRecentlyHeard) continue;
+                    }
+                    else if (ownerExists && netActor.OwnerRecentlyHeard
                         && PlayerObjects.TryGetValue(ownerId, out var playerObj)
                         && playerObj
                         && new Bounds(playerObj.transform.position, ownershipBoundsSize).Contains(actor.lastPosition))

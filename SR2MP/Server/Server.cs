@@ -154,7 +154,10 @@ public sealed class SR2MPServer
     }
 
     private void OnClientRemoved(ClientInfo client)
-        => MainThreadDispatcher.Instance.Enqueue(() => HandleClientRemoved(client));
+    {
+        NetworkManager.ForgetPeer(client.EndPoint);
+        MainThreadDispatcher.Instance.Enqueue(() => HandleClientRemoved(client));
+    }
 
     private void HandleClientRemoved(ClientInfo client)
     {

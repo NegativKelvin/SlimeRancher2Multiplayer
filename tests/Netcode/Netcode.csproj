@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../SR2MP/Shared/Utils/ActorSequenceWindow.cs" />
+    <Compile Include="../../SR2MP/Shared/Utils/MotionInbox.cs" />
+    <Compile Include="../../SR2MP/Shared/Utils/SlimeMotion.cs" />
+    <Compile Include="../../SR2MP/Shared/Utils/OrderedStream.cs" />
+  </ItemGroup>
+</Project>

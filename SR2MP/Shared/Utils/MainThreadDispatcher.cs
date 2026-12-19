@@ -15,10 +15,10 @@ internal sealed class MainThreadDispatcher : MonoBehaviour
     private readonly ConcurrentQueue<Action> actionQueue = new();
 
     // ReSharper disable once InconsistentNaming
-    private readonly ConcurrentQueue<ClientHandleCache> clientPacketQueue = new();
+    private readonly MotionInbox<ClientHandleCache> clientPacketQueue = new(static item => PacketReader.Return(item.Reader));
 
     // ReSharper disable once InconsistentNaming
-    private readonly ConcurrentQueue<ServerHandleCache> serverPacketQueue = new();
+    private readonly MotionInbox<ServerHandleCache> serverPacketQueue = new(static item => PacketReader.Return(item.Reader));
 
     public static void Initialize()
     {
@@ -46,8 +46,9 @@ internal sealed class MainThreadDispatcher : MonoBehaviour
             }
         }
 
-        // Process client packets
-        while (clientPacketQueue.TryDequeue(out var clientCache))
+        // Drain one snapshot per frame. Continuous traffic must not keep
+        // Unity inside this method while physics and ownership timers wait.
+        for (var pending = clientPacketQueue.Count; pending > 0 && clientPacketQueue.TryDequeue(out var clientCache); --pending)
         {
             try
             {
@@ -65,7 +66,7 @@ internal sealed class MainThreadDispatcher : MonoBehaviour
         }
 
         // Process server packets
-        while (serverPacketQueue.TryDequeue(out var serverCache))
+        for (var pending = serverPacketQueue.Count; pending > 0 && serverPacketQueue.TryDequeue(out var serverCache); --pending)
         {
             try
             {
@@ -87,10 +88,12 @@ internal sealed class MainThreadDispatcher : MonoBehaviour
     public void Enqueue(Action action) => actionQueue.Enqueue(action);
 
     [HideFromIl2Cpp]
-    public void Enqueue(in ClientHandleCache cache) => clientPacketQueue.Enqueue(cache);
+    public void Enqueue(in ClientHandleCache cache) =>
+        clientPacketQueue.Enqueue(cache, cache.Reader.PeekActorUpdateId());
 
     [HideFromIl2Cpp]
-    public void Enqueue(in ServerHandleCache cache) => serverPacketQueue.Enqueue(cache);
+    public void Enqueue(in ServerHandleCache cache) =>
+        serverPacketQueue.Enqueue(cache, cache.Reader.PeekActorUpdateId(), cache.ClientEp);
 
     public void OnDestroy()
     {

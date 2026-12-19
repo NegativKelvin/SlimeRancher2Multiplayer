@@ -18,6 +18,17 @@ internal sealed partial class NetworkActor
     public float interpolationStart;
     public float interpolationEnd;
 
+    private bool hasMotion;
+    private float blendDuration;
+
+    private void ResetMotion()
+    {
+        hasMotion = false;
+        blendDuration = 0;
+        interpolationStart = interpolationEnd = 0;
+        savedVelocity = Vector3.zero;
+    }
+
     private const int ForceSendInterval = 10;
     private int skippedUpdates;
     private bool staggerInitialized;
@@ -34,8 +45,20 @@ internal sealed partial class NetworkActor
         nextPosition       = packet.Position;
         nextRotation       = packet.Rotation;
         savedVelocity      = packet.Velocity;
-        interpolationStart = UnityEngine.Time.unscaledTime;
-        interpolationEnd   = interpolationStart + Timers.ActorTimer;
+        var now = UnityEngine.Time.unscaledTime;
+        blendDuration = isSlime && hasMotion
+            ? SlimeMotion.BlendDuration(now - interpolationStart, blendDuration, Timers.ActorTimer)
+            : Timers.ActorTimer;
+        hasMotion = true;
+        interpolationStart = now;
+        interpolationEnd = now + blendDuration;
+
+        // Do not sweep a teleported slime through the level.
+        if (isSlime && (nextPosition - previousPosition).sqrMagnitude > 144f)
+        {
+            previousPosition = nextPosition;
+            previousRotation = nextRotation;
+        }
     }
     
     private void UpdateInterpolation()
@@ -54,11 +77,15 @@ internal sealed partial class NetworkActor
         }
         else
         {
-            transform.position = nextPosition;
+            var coast = isSlime
+                ? SlimeMotion.CoastSeconds(now - interpolationEnd, savedVelocity.magnitude)
+                : 0f;
+            transform.position = nextPosition + savedVelocity * coast;
             transform.rotation = nextRotation;
         }
 
-        if (rigidbody)
+        // Replica slime bodies are frozen. Apply velocity once, on handoff.
+        if (!isSlime && rigidbody)
             rigidbody.velocity = savedVelocity;
     }
 

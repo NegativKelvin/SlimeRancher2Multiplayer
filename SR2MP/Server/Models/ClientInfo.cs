@@ -7,6 +7,7 @@ public sealed class ClientInfo
     public readonly IPEndPoint EndPoint;
     public readonly string PlayerId;
 
+    internal readonly SR2MP.Shared.Utils.ActorSequenceWindow Motion = new();
     private DateTime lastHeartbeat;
 
     internal ClientInfo(IPEndPoint endPoint, string playerId = "")

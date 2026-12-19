@@ -37,7 +37,22 @@ internal sealed partial class NetworkActor : MonoBehaviour
     private const float OwnerSilenceMin = 5f;
     private const float OwnerSilenceMax = 11f;
 
-    internal bool OwnerRecentlyHeard => UnityEngine.Time.time - lastOwnerHeardTime < ownerSilenceThreshold;
+    internal bool OwnerRecentlyHeard => isSlime
+        ? SlimeMotion.OwnerFresh(UnityEngine.Time.time - lastOwnerHeardTime, savedVelocity.y,
+            Timers.ActorTimer, Main.Server.IsRunning)
+        : UnityEngine.Time.time - lastOwnerHeardTime < ownerSilenceThreshold;
+
+    internal void ChangeOwner(string ownerId)
+    {
+        if (isSlime && ownerId != CurrentOwnerId && ownerId != LocalID)
+        {
+            ResetMotion();
+            ResetOwnerValidityTime();
+        }
+
+        CurrentOwnerId = ownerId;
+        LocallyOwned = ownerId == LocalID;
+    }
 
     private void UpdateOwnerValidity() => lastOwnerHeardTime = UnityEngine.Time.time;
 
@@ -200,6 +215,20 @@ internal sealed partial class NetworkActor : MonoBehaviour
             if (actorId.Value == 0)
                 yield break;
 
+            // Waking a replica does not invalidate an active remote owner.
+            if (isSlime)
+            {
+                if (!LocallyOwned)
+                {
+                    if (!hibernating) ResetOwnerValidityTime();
+                    yield break;
+                }
+                if (!hibernating) yield break;
+                CurrentOwnerId = string.Empty;
+            }
+            else if (!hibernating)
+                CurrentOwnerId = LocalID;
+
             LocallyOwned = !hibernating;
 
             if (hibernating)
@@ -262,7 +291,7 @@ internal sealed partial class NetworkActor : MonoBehaviour
             if (SyncTimer >= 0)
                 return;
 
-            SyncTimer = Timers.ActorTimer;
+            SyncTimer = SlimeMotion.NextTick(SyncTimer, Timers.ActorTimer);
 
             if (LocallyOwned)
             {
@@ -284,8 +313,24 @@ internal sealed partial class NetworkActor : MonoBehaviour
             SetRigidbodyState(LocallyOwned);
             ApplyLabyrinthSimulationGate();
 
-            if (LocallyOwned && rigidbody)
-                rigidbody.velocity = savedVelocity;
+            if (LocallyOwned && rigidbody && !rigidbody.isKinematic)
+            {
+                if (!isSlime || (hasMotion && SlimeMotion.CanInheritVelocity(
+                        UnityEngine.Time.unscaledTime - interpolationStart, Timers.ActorTimer)))
+                    rigidbody.velocity = savedVelocity;
+                else
+                    rigidbody.velocity = Vector3.zero;
+
+                if (isSlime) rigidbody.WakeUp();
+            }
+
+            if (isSlime && LocallyOwned)
+            {
+                ResetMotion();
+                skippedUpdates = ForceSendInterval;
+                staggerInitialized = true;
+                SyncTimer = 0;
+            }
 
             if (LocallyOwned)
                 RestoreStateOnOwnership();

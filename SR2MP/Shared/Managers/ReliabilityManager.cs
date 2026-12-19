@@ -53,10 +53,8 @@ internal sealed class ReliabilityManager
     }
 
     private readonly ConcurrentDictionary<PacketKey, PendingPacket> pendingPackets = new();
-    private readonly ConcurrentDictionary<ChannelKey, ushort> lastProcessedSequence = new();
+    private readonly Dictionary<ChannelKey, OrderedStream> streams = new();
     private readonly ConcurrentDictionary<ChannelKey, int> sequenceNumbersByChannel = new();
-    private readonly ConcurrentDictionary<ChannelKey, SortedDictionary<ushort, Action>> reorderBuffers = new();
-    private readonly ConcurrentDictionary<ChannelKey, object> reorderLocks = new();
     private readonly ConcurrentQueue<PendingPacket> pendingDisposal = new();
 
     private readonly Action<ArraySegment<byte>, IPEndPoint> sendRawCallback;
@@ -67,7 +65,6 @@ internal sealed class ReliabilityManager
     private static readonly TimeSpan ResendInterval = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan MaxRetryTime = TimeSpan.FromSeconds(10);
     private const int MaxResendAttempts = 64;
-    private const int MaxReorderBufferSize = 64;
 
     public ReliabilityManager(Action<ArraySegment<byte>, IPEndPoint> sendRawCallback)
     {
@@ -96,6 +93,10 @@ internal sealed class ReliabilityManager
             return;
 
         isRunning = false;
+        // The resend worker reads pooled chunks. Let it finish before recycling.
+        if (resendThread != Thread.CurrentThread)
+            resendThread?.Join();
+        resendThread = null;
 
         foreach (var packet in pendingPackets.Values)
             PendingPacket.Return(packet);
@@ -105,10 +106,12 @@ internal sealed class ReliabilityManager
         while (pendingDisposal.TryDequeue(out var leftover))
             PendingPacket.Return(leftover);
 
-        lastProcessedSequence.Clear();
+        lock (streams)
+        {
+            foreach (var stream in streams.Values) stream.Clear();
+            streams.Clear();
+        }
         sequenceNumbersByChannel.Clear();
-        reorderBuffers.Clear();
-        reorderLocks.Clear();
 
         SrLogger.LogMessage("ReliabilityManager stopped");
     }
@@ -153,95 +156,39 @@ internal sealed class ReliabilityManager
         return (ushort)seq;
     }
 
-    public bool ShouldProcessOrderedPacket(IPEndPoint sender, ushort sequenceNumber, byte packetType,
-        NetworkChannel channel, PacketReliability reliability, Action? processAction = null)
+    public bool ReceiveOrdered(IPEndPoint sender, ushort sequence, byte type, NetworkChannel channel,
+        PacketReliability reliability, Action deliver, Action release)
     {
-        var key     = new ChannelKey(sender, channel, packetType);
-        var lockObj = reorderLocks.GetOrAdd(key, _ => new object());
-
-        lock (lockObj)
+        var key = new ChannelKey(sender, channel, type);
+        lock (streams)
         {
-            if (!lastProcessedSequence.TryGetValue(key, out var lastSequence))
+            if (!isRunning)
             {
-                // First packet from this sender on this channel/type
-                lastProcessedSequence[key] = sequenceNumber;
-                return true;
+                release();
+                return false;
             }
 
-            if (IsSequenceNewer(sequenceNumber, lastSequence) || sequenceNumber == (ushort)(lastSequence + 1))
+            if (!streams.TryGetValue(key, out var stream))
             {
-                if (reliability == PacketReliability.Ordered)
-                {
-                    lastProcessedSequence[key] = sequenceNumber;
-                    return true;
-                }
-
-                var expectedSequence = (ushort)(lastSequence + 1);
-
-                if (sequenceNumber == expectedSequence)
-                {
-                    lastProcessedSequence[key] = sequenceNumber;
-                    DrainReorderBuffer(key, lockObj);
-                    return true;
-                }
-
-                if (processAction != null)
-                {
-                    var buffer = reorderBuffers.GetOrAdd(key, _ => new SortedDictionary<ushort, Action>());
-
-                    if (buffer.Count < MaxReorderBufferSize)
-                    {
-                        buffer[sequenceNumber] = processAction;
-                        SrLogger.LogPacketSize(
-                            $"Buffered out-of-order packet: " +
-                            $"expected seq={expectedSequence}, got seq={sequenceNumber}, " +
-                            $"type={packetType}, channel={channel}, buffer size={buffer.Count}");
-                    }
-                    else
-                    {
-                        SrLogger.LogPacketSize(
-                            $"Reorder buffer full, dropping packet: " +
-                            $"seq={sequenceNumber}, type={packetType}, channel={channel}");
-                    }
-                }
-                else
-                {
-                    SrLogger.LogPacketAcknowledge(
-                        $"Out-of-order packet dropped: " +
-                        $"expected seq={expectedSequence}, got seq={sequenceNumber}, " +
-                        $"type={packetType}, channel={channel}");
-                }
+                stream = new OrderedStream();
+                streams.Add(key, stream);
             }
-
-            return false;
+            return stream.Receive(sequence, reliability == PacketReliability.ReliableOrdered, deliver, release);
         }
     }
 
-    // todo: review
-    private void DrainReorderBuffer(ChannelKey key, object lockObj)
+    internal void ForgetPeer(IPEndPoint peer)
     {
-        if (!reorderBuffers.TryGetValue(key, out var buffer) || buffer.Count == 0)
-            return;
-
-        while (buffer.Count > 0)
+        lock (streams)
         {
-            var next = (ushort)(lastProcessedSequence[key] + 1);
-            if (!buffer.TryGetValue(next, out var bufferedAction))
-                break;
-
-            buffer.Remove(next);
-            lastProcessedSequence[key] = next;
-
-            Monitor.Exit(lockObj);
-            try
+            foreach (var key in streams.Keys.Where(k => k.Matches(peer)).ToArray())
             {
-                bufferedAction();
-            }
-            finally
-            {
-                Monitor.Enter(lockObj);
+                streams[key].Clear();
+                streams.Remove(key);
             }
         }
+        foreach (var key in sequenceNumbersByChannel.Keys)
+            if (key.Matches(peer)) sequenceNumbersByChannel.TryRemove(key, out _);
     }
 
     private void ResendLoop()
@@ -318,12 +265,6 @@ internal sealed class ReliabilityManager
     {
         while (pendingDisposal.TryDequeue(out var packet))
             PendingPacket.Return(packet);
-    }
-
-    private static bool IsSequenceNewer(ushort s1, ushort s2)
-    {
-        return ((s1 > s2) && (s1 - s2 <= 32768)) ||
-               ((s1 < s2) && (s2 - s1 > 32768));
     }
 
     public int GetPendingPacketCount() => pendingPackets.Count;

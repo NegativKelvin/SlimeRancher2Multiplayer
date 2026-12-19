@@ -14,11 +14,13 @@ internal sealed class ClientPacketManager
 {
     private readonly Dictionary<byte, IClientPacketHandler> Handlers = new();
     private readonly SR2MPClient Client;
+    private ActorSequenceWindow motion = new();
 
     internal ClientPacketManager(SR2MPClient client) => Client = client;
 
     public void RegisterHandlers(Assembly assembly)
     {
+        motion = new ActorSequenceWindow();
         var handlerTypes = AccessTools.GetTypesFromAssembly(assembly)
             .Where(type => type.GetCustomAttribute<PacketHandlerAttribute>() != null
                         && !type.IsAbstract);
@@ -126,12 +128,32 @@ internal sealed class ClientPacketManager
             return;
         }
 
-        // Sends ACK for reliable packets
-        if (packetReliability.HasFlag(PacketReliability.Reliable))
+        if (!Main.Client.IsConnected)
         {
-            if (!Main.Client.IsConnected) return;
-            SendAck(packetId, packetTypeHeader);
+            PacketReader.Return(reader);
+            return;
         }
+
+        if (packetType == PacketType.ActorUpdate && packetReliability == PacketReliability.Ordered)
+        {
+            if (motion.Accept(packetSequenceNumber, reader.PeekActorUpdateId()))
+                DispatchAction();
+            else
+                PacketReader.Return(reader);
+            return;
+        }
+
+        if (packetReliability.HasFlag(PacketReliability.Ordered))
+        {
+            var accepted = Client.ReceiveOrdered(serverEp, packetSequenceNumber, packetTypeHeader,
+                packetChannel, packetReliability, DispatchAction, () => PacketReader.Return(reader));
+            if (accepted && packetReliability == PacketReliability.ReliableOrdered)
+                SendAck(packetId, packetTypeHeader);
+            return;
+        }
+
+        if (packetReliability == PacketReliability.Reliable)
+            SendAck(packetId, packetTypeHeader);
 
         var packetKey = new PacketKey(packetTypeHeader, packetId, serverEp);
 
@@ -142,20 +164,7 @@ internal sealed class ClientPacketManager
             return;
         }
 
-        if (!packetReliability.HasFlag(PacketReliability.Ordered))
-        {
-            DispatchAction();
-            return;
-        }
-
-        if (Client.ShouldProcessOrderedPacket(serverEp, packetSequenceNumber, packetTypeHeader, packetChannel, packetReliability, DispatchAction))
-        {
-            DispatchAction();
-            return;
-        }
-
-        if (packetReliability == PacketReliability.Ordered)
-            PacketReader.Return(reader);
+        DispatchAction();
 
         void DispatchAction()
         {

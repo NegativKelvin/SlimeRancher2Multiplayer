@@ -9,8 +9,15 @@ namespace SR2MP.Handlers.Actor;
 [PacketHandler((byte)PacketType.ActorTransfer)]
 internal sealed class ActorTransferHandler : BasePacketHandler<ActorTransferPacket>
 {
-    protected override bool Handle(ActorTransferPacket packet, IPEndPoint? _)
+    protected override bool Handle(ActorTransferPacket packet, IPEndPoint? clientEp)
     {
+        // Clients claim actors for themselves. Only the server can reassign
+        // an actor to a third player on disconnect.
+        if (IsServerSide && (clientEp == null ||
+            !Main.Server.ClientManager.TryGetClient(clientEp, out var peer) ||
+            peer == null || peer.PlayerId != packet.OwnerId))
+            return false;
+
         NetworkActorManager.ApplyOwnership(packet);
 
         return true;

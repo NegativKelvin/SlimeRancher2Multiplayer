@@ -169,9 +169,17 @@ internal sealed class NetworkManager
     public void HandleAck(IPEndPoint sender, ushort packetId, byte packetType)
         => reliabilityManager?.HandleAck(sender, packetId, packetType);
 
-    public bool ShouldProcessOrderedPacket(IPEndPoint sender, ushort sequenceNumber, byte packetType,
-        NetworkChannel channel, PacketReliability reliability, Action? processAction = null)
-            => reliabilityManager?.ShouldProcessOrderedPacket(sender, sequenceNumber, packetType, channel, reliability, processAction) ?? true;
+    internal void ForgetPeer(IPEndPoint peer) => reliabilityManager?.ForgetPeer(peer);
+
+    internal bool ReceiveOrdered(IPEndPoint sender, ushort sequence, byte type, NetworkChannel channel,
+        PacketReliability reliability, Action deliver, Action release)
+    {
+        var manager = reliabilityManager;
+        if (manager != null)
+            return manager.ReceiveOrdered(sender, sequence, type, channel, reliability, deliver, release);
+        release();
+        return false;
+    }
 
     public void Stop()
     {

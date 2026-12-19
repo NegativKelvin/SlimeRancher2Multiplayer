@@ -175,7 +175,7 @@ internal sealed partial class NetworkActorManager
         if (!actor.TryGetNetworkComponent(out var component))
             return;
         
-        component.CurrentOwnerId = packet.OwnerId;
+        component.ChangeOwner(packet.OwnerId);
 
         var locallyOwned = packet.OwnerId == LocalID;
 
@@ -205,8 +205,6 @@ internal sealed partial class NetworkActorManager
                 SrLogger.LogDebug($"Failed to release actor from vacuum on ownership change: {exception.Message}");
             }
         }
-
-        component.LocallyOwned = locallyOwned;
     }
     
     private static bool FreeActorIdForGadget(ActorId actorId, IdentifiableType incomingType)

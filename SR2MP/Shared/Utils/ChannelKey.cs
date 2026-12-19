@@ -20,6 +20,8 @@ internal readonly struct ChannelKey : IEquatable<ChannelKey>
         PacketType = packetType;
     }
 
+    internal bool Matches(IPEndPoint peer) => EndPoint.Equals(peer);
+
     public bool Equals(ChannelKey other)
         => PacketType == other.PacketType && Channel == other.Channel && EndPoint.Equals(other.EndPoint);
 

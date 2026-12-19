@@ -24,6 +24,12 @@ public sealed class PacketReader : PacketBuffer
     /// </summary>
     public int BytesRemaining => dataSize - position;
 
+    // ActorUpdate starts with a one-byte type and an unpacked 64-bit actor ID.
+    internal long PeekActorUpdateId()
+        => BytesRemaining >= 1 + sizeof(long) + 10 * sizeof(float) && buffer![position] == (byte)PacketType.ActorUpdate
+            ? BinaryPrimitives.ReadInt64LittleEndian(buffer.AsSpan(position + 1, 8))
+            : 0;
+
     /// <summary>
     /// Gets the total size of the readable data represented by this buffer.
     /// </summary>

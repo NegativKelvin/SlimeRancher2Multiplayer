@@ -131,10 +131,28 @@ internal sealed class ServerPacketManager
             return;
         }
 
-        if (packetReliability.HasFlag(PacketReliability.Reliable))
+        if (packetType == PacketType.ActorUpdate && packetReliability == PacketReliability.Ordered)
+        {
+            if (ClientManager.TryGetClient(clientEp, out var peer) && peer != null &&
+                peer.Motion.Accept(packetSequenceNumber, reader.PeekActorUpdateId()))
+                DispatchAction();
+            else
+                PacketReader.Return(reader);
+            return;
+        }
+
+        if (packetReliability.HasFlag(PacketReliability.Ordered))
+        {
+            var accepted = NetworkManager.ReceiveOrdered(clientEp, packetSequenceNumber, packetTypeHeader,
+                packetChannel, packetReliability, DispatchAction, () => PacketReader.Return(reader));
+            if (accepted && packetReliability == PacketReliability.ReliableOrdered)
+                SendAck(clientEp, packetId, packetTypeHeader);
+            return;
+        }
+
+        if (packetReliability == PacketReliability.Reliable)
             SendAck(clientEp, packetId, packetTypeHeader);
 
-        // Packet deduplication (per client)
         var packetKey = new PacketKey(packetTypeHeader, packetId, clientEp);
 
         if (PacketDeduplication.IsDuplicate(packetKey))
@@ -144,20 +162,7 @@ internal sealed class ServerPacketManager
             return;
         }
 
-        if (!packetReliability.HasFlag(PacketReliability.Ordered))
-        {
-            DispatchAction();
-            return;
-        }
-
-        if (NetworkManager.ShouldProcessOrderedPacket(clientEp, packetSequenceNumber, packetTypeHeader, packetChannel, packetReliability, DispatchAction))
-        {
-            DispatchAction();
-            return;
-        }
-
-        if (packetReliability == PacketReliability.Ordered)
-            PacketReader.Return(reader);
+        DispatchAction();
 
         void DispatchAction()
         {
